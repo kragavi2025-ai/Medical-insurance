@@ -1,8 +1,15 @@
 import streamlit as st
 import pandas as pd
 import joblib
-import mysql.connector
+import sqlite3
 from datetime import datetime
+
+# Try importing MySQL (works locally; falls back to SQLite on Streamlit Cloud)
+try:
+    import mysql.connector
+    MYSQL_AVAILABLE = True
+except ImportError:
+    MYSQL_AVAILABLE = False
 
 # 1. Page Config
 st.set_page_config(
@@ -58,45 +65,81 @@ def load_artifacts():
 
 model, scaler = load_artifacts()
 
-# 4. MySQL Backend Connection (Silent Logging - Not Displayed on UI)
-def get_connection():
-    return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="root123",  # <-- Unga MySQL password podunga!
-        database="medicost_db"
-    )
+# 4. Smart Hybrid Database (MySQL Locally + SQLite on Cloud)
+def get_mysql_conn():
+    if not MYSQL_AVAILABLE:
+        return None
+    try:
+        return mysql.connector.connect(
+            host="localhost",
+            user="root",
+            password="root123",  # <-- Inga unga MySQL password podunga
+            database="medicost_db",
+            connect_timeout=2
+        )
+    except Exception:
+        return None
 
 def init_db():
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute('''
-        CREATE TABLE IF NOT EXISTS predictions (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            timestamp VARCHAR(50),
-            patient_name VARCHAR(100),
-            age INT,
-            sex VARCHAR(10),
-            bmi FLOAT,
-            children INT,
-            smoker VARCHAR(10),
-            region VARCHAR(20),
-            predicted_cost_usd FLOAT
-        )
-    ''')
-    conn.commit()
-    conn.close()
+    mysql_conn = get_mysql_conn()
+    if mysql_conn:
+        c = mysql_conn.cursor()
+        c.execute('''
+            CREATE TABLE IF NOT EXISTS predictions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                timestamp VARCHAR(50),
+                patient_name VARCHAR(100),
+                age INT,
+                sex VARCHAR(10),
+                bmi FLOAT,
+                children INT,
+                smoker VARCHAR(10),
+                region VARCHAR(20),
+                predicted_cost_usd FLOAT
+            )
+        ''')
+        mysql_conn.commit()
+        mysql_conn.close()
+    else:
+        conn = sqlite3.connect('insurance_history.db')
+        c = conn.cursor()
+        c.execute('''
+            CREATE TABLE IF NOT EXISTS predictions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT,
+                patient_name TEXT,
+                age INTEGER,
+                sex TEXT,
+                bmi REAL,
+                children INTEGER,
+                smoker TEXT,
+                region TEXT,
+                predicted_cost_usd REAL
+            )
+        ''')
+        conn.commit()
+        conn.close()
 
 def save_prediction(name, age, sex, bmi, children, smoker, region, cost):
-    conn = get_connection()
-    c = conn.cursor()
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    c.execute('''
-        INSERT INTO predictions (timestamp, patient_name, age, sex, bmi, children, smoker, region, predicted_cost_usd)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-    ''', (now, name, age, sex, bmi, children, smoker, region, round(cost, 2)))
-    conn.commit()
-    conn.close()
+    mysql_conn = get_mysql_conn()
+    if mysql_conn:
+        c = mysql_conn.cursor()
+        c.execute('''
+            INSERT INTO predictions (timestamp, patient_name, age, sex, bmi, children, smoker, region, predicted_cost_usd)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ''', (now, name, age, sex, bmi, children, smoker, region, round(cost, 2)))
+        mysql_conn.commit()
+        mysql_conn.close()
+    else:
+        conn = sqlite3.connect('insurance_history.db')
+        c = conn.cursor()
+        c.execute('''
+            INSERT INTO predictions (timestamp, patient_name, age, sex, bmi, children, smoker, region, predicted_cost_usd)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (now, name, age, sex, bmi, children, smoker, region, round(cost, 2)))
+        conn.commit()
+        conn.close()
 
 init_db()
 
@@ -108,7 +151,7 @@ currency = st.radio("Select Currency", ["USD ($)", "INR (₹)"], horizontal=True
 rate = 84.0 if currency == "INR (₹)" else 1.0
 sym = "₹" if currency == "INR (₹)" else "$"
 
-# 6. Direct Input Form with Patient Name
+# 6. Direct Input Form
 with st.form("prediction_form"):
     patient_name = st.text_input("Patient Full Name", placeholder="Enter patient name (e.g., Karthik)")
 
@@ -126,7 +169,7 @@ with st.form("prediction_form"):
 
     submitted = st.form_submit_button("Calculate Insurance Cost", use_container_width=True, type="primary")
 
-# 7. Output Only (Database Saves Silently in Background)
+# 7. Output Display Only
 if submitted:
     clean_name = patient_name.strip() if patient_name.strip() else "Guest Patient"
 
@@ -163,5 +206,4 @@ if submitted:
     </div>
     """, unsafe_allow_html=True)
 
-    # Silently saves to MySQL Workbench in the background
     save_prediction(clean_name, age, sex, bmi, children, smoker, region, annual_usd)
