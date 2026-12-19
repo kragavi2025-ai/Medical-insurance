@@ -58,10 +58,30 @@ def load_artifacts():
 
 model, scaler = load_artifacts()
 
-# 4. Streamlit Official SQL Connection (SQLAlchemy + SQLite)
-conn = st.connection("medicost_sql", type="sql", url="sqlite:///medicost_records.db")
+# 4. Direct MySQL Workbench Connection (with automatic SQLite fallback for Cloud)
+MYSQL_URL = "mysql+mysqlconnector://root:root123@localhost:3306/medicost_db"  # <-- Unga MySQL password podunga!
 
-def init_db():
+try:
+    conn = st.connection("medicost_sql", type="sql", url=MYSQL_URL)
+    with conn.session as s:
+        s.execute(text('''
+            CREATE TABLE IF NOT EXISTS predictions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                timestamp VARCHAR(50),
+                patient_name VARCHAR(100),
+                age INT,
+                sex VARCHAR(10),
+                bmi FLOAT,
+                children INT,
+                smoker VARCHAR(10),
+                region VARCHAR(20),
+                predicted_cost_usd FLOAT
+            )
+        '''))
+        s.commit()
+    DB_MODE = "MySQL Workbench (medicost_db)"
+except Exception:
+    conn = st.connection("medicost_sql", type="sql", url="sqlite:///medicost_records.db")
     with conn.session as s:
         s.execute(text('''
             CREATE TABLE IF NOT EXISTS predictions (
@@ -78,6 +98,7 @@ def init_db():
             )
         '''))
         s.commit()
+    DB_MODE = "SQLite Cloud Fallback"
 
 def save_prediction(name, age, sex, bmi, children, smoker, region, cost):
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -101,7 +122,9 @@ def save_prediction(name, age, sex, bmi, children, smoker, region, cost):
         )
         s.commit()
 
-init_db()
+# Session state to prevent duplicate saves on rerun/currency switch
+if "last_result" not in st.session_state:
+    st.session_state.last_result = None
 
 # 5. Header & Currency Switcher
 st.markdown('<div class="brand-title">🛡️ MediCost Pro</div>', unsafe_allow_html=True)
@@ -129,7 +152,7 @@ with st.form("prediction_form"):
 
     submitted = st.form_submit_button("Calculate Insurance Cost", use_container_width=True, type="primary")
 
-# 7. Public Output Card Only
+# 7. Calculate & Save ONLY ONCE per button click
 if submitted:
     clean_name = patient_name.strip() if patient_name.strip() else "Guest Patient"
 
@@ -153,30 +176,40 @@ if submitted:
 
     input_df[['age', 'bmi', 'children']] = scaler.transform(input_df[['age', 'bmi', 'children']])
     annual_usd = max(1200.0, float(model.predict(input_df)[0]))
+
+    # Save to DB strictly once when button is clicked
+    save_prediction(clean_name, age, sex, bmi, children, smoker, region, annual_usd)
+
+    # Store result in session_state so switching USD/INR won't re-insert into DB!
+    st.session_state.last_result = {
+        "name": clean_name,
+        "annual_usd": annual_usd
+    }
+
+# 8. Display Result from Session State (Switching USD/INR updates display without duplicate DB insert)
+if st.session_state.last_result:
+    res = st.session_state.last_result
+    annual_usd = res["annual_usd"]
     display_annual = annual_usd * rate
     display_monthly = display_annual / 12
-
     risk = "🟢 Low Risk" if annual_usd < 10000 else ("🟡 Moderate Risk" if annual_usd < 25000 else "🔴 High Risk")
 
     st.markdown(f"""
     <div class="result-card">
-        <div style="font-size:0.85rem; color:#475569; font-weight:700;">QUOTE FOR {clean_name.upper()} • {risk}</div>
+        <div style="font-size:0.85rem; color:#475569; font-weight:700;">QUOTE FOR {res['name'].upper()} • {risk}</div>
         <div class="result-amount">{sym}{display_annual:,.2f}</div>
         <div style="color:#64748B; font-size:0.95rem;">Approx. <b>{sym}{display_monthly:,.2f} / month</b></div>
     </div>
     """, unsafe_allow_html=True)
 
-    # Save via Streamlit SQL Connection
-    save_prediction(clean_name, age, sex, bmi, children, smoker, region, annual_usd)
-
-# 8. Secret Admin SQL Viewer (Open URL with ?admin=true)
+# 9. Secret Admin SQL Viewer (Open URL with ?admin=true)
 if st.query_params.get("admin") == "true":
     st.divider()
-    st.subheader("🔐 Admin SQL Database (st.connection)")
+    st.subheader(f"🔐 Admin Database Records ({DB_MODE})")
     df_sql = conn.query("SELECT * FROM predictions ORDER BY id DESC;", ttl=0)
     if not df_sql.empty:
         st.dataframe(df_sql, use_container_width=True)
         csv = df_sql.to_csv(index=False).encode('utf-8')
         st.download_button("⬇️ Download SQL Records (CSV)", csv, "medicost_sql_records.csv", "text/csv")
     else:
-        st.info("No records saved in SQL database yet.")
+        st.info("No records saved in database yet.")
