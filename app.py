@@ -1,15 +1,8 @@
 import streamlit as st
 import pandas as pd
 import joblib
-import sqlite3
 from datetime import datetime
-
-# Try importing MySQL (works locally; falls back to SQLite on Streamlit Cloud)
-try:
-    import mysql.connector
-    MYSQL_AVAILABLE = True
-except ImportError:
-    MYSQL_AVAILABLE = False
+from sqlalchemy import text
 
 # 1. Page Config
 st.set_page_config(
@@ -65,45 +58,12 @@ def load_artifacts():
 
 model, scaler = load_artifacts()
 
-# 4. Smart Hybrid Database (MySQL Locally + SQLite on Cloud with Auto-Migration)
-def get_mysql_conn():
-    if not MYSQL_AVAILABLE:
-        return None
-    try:
-        return mysql.connector.connect(
-            host="localhost",
-            user="root",
-            password="root123",  # <-- Inga unga MySQL password podunga
-            database="medicost_db",
-            connect_timeout=2
-        )
-    except Exception:
-        return None
+# 4. Streamlit Official SQL Connection (SQLAlchemy + SQLite)
+conn = st.connection("medicost_sql", type="sql", url="sqlite:///medicost_records.db")
 
 def init_db():
-    mysql_conn = get_mysql_conn()
-    if mysql_conn:
-        c = mysql_conn.cursor()
-        c.execute('''
-            CREATE TABLE IF NOT EXISTS predictions (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                timestamp VARCHAR(50),
-                patient_name VARCHAR(100),
-                age INT,
-                sex VARCHAR(10),
-                bmi FLOAT,
-                children INT,
-                smoker VARCHAR(10),
-                region VARCHAR(20),
-                predicted_cost_usd FLOAT
-            )
-        ''')
-        mysql_conn.commit()
-        mysql_conn.close()
-    else:
-        conn = sqlite3.connect('insurance_history.db')
-        c = conn.cursor()
-        c.execute('''
+    with conn.session as s:
+        s.execute(text('''
             CREATE TABLE IF NOT EXISTS predictions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 timestamp TEXT,
@@ -116,34 +76,30 @@ def init_db():
                 region TEXT,
                 predicted_cost_usd REAL
             )
-        ''')
-        try:
-            c.execute("ALTER TABLE predictions ADD COLUMN patient_name TEXT")
-        except sqlite3.OperationalError:
-            pass
-        conn.commit()
-        conn.close()
+        '''))
+        s.commit()
 
 def save_prediction(name, age, sex, bmi, children, smoker, region, cost):
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    mysql_conn = get_mysql_conn()
-    if mysql_conn:
-        c = mysql_conn.cursor()
-        c.execute('''
-            INSERT INTO predictions (timestamp, patient_name, age, sex, bmi, children, smoker, region, predicted_cost_usd)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        ''', (now, name, age, sex, bmi, children, smoker, region, round(cost, 2)))
-        mysql_conn.commit()
-        mysql_conn.close()
-    else:
-        conn = sqlite3.connect('insurance_history.db')
-        c = conn.cursor()
-        c.execute('''
-            INSERT INTO predictions (timestamp, patient_name, age, sex, bmi, children, smoker, region, predicted_cost_usd)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (now, name, age, sex, bmi, children, smoker, region, round(cost, 2)))
-        conn.commit()
-        conn.close()
+    with conn.session as s:
+        s.execute(
+            text('''
+                INSERT INTO predictions (timestamp, patient_name, age, sex, bmi, children, smoker, region, predicted_cost_usd)
+                VALUES (:ts, :name, :age, :sex, :bmi, :children, :smoker, :region, :cost)
+            '''),
+            {
+                "ts": now,
+                "name": name,
+                "age": age,
+                "sex": sex,
+                "bmi": bmi,
+                "children": children,
+                "smoker": smoker,
+                "region": region,
+                "cost": round(cost, 2)
+            }
+        )
+        s.commit()
 
 init_db()
 
@@ -173,7 +129,7 @@ with st.form("prediction_form"):
 
     submitted = st.form_submit_button("Calculate Insurance Cost", use_container_width=True, type="primary")
 
-# 7. Output Display Only
+# 7. Public Output Card Only
 if submitted:
     clean_name = patient_name.strip() if patient_name.strip() else "Guest Patient"
 
@@ -210,4 +166,17 @@ if submitted:
     </div>
     """, unsafe_allow_html=True)
 
+    # Save via Streamlit SQL Connection
     save_prediction(clean_name, age, sex, bmi, children, smoker, region, annual_usd)
+
+# 8. Secret Admin SQL Viewer (Open URL with ?admin=true)
+if st.query_params.get("admin") == "true":
+    st.divider()
+    st.subheader("🔐 Admin SQL Database (st.connection)")
+    df_sql = conn.query("SELECT * FROM predictions ORDER BY id DESC;", ttl=0)
+    if not df_sql.empty:
+        st.dataframe(df_sql, use_container_width=True)
+        csv = df_sql.to_csv(index=False).encode('utf-8')
+        st.download_button("⬇️ Download SQL Records (CSV)", csv, "medicost_sql_records.csv", "text/csv")
+    else:
+        st.info("No records saved in SQL database yet.")
