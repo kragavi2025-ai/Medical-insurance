@@ -65,7 +65,7 @@ def load_artifacts():
 
 model, scaler = load_artifacts()
 
-# 4. Smart Hybrid Database (MySQL Locally + SQLite on Cloud)
+# 4. Smart Hybrid Database (MySQL Locally + SQLite on Cloud with Auto-Migration)
 def get_mysql_conn():
     if not MYSQL_AVAILABLE:
         return None
@@ -117,6 +117,10 @@ def init_db():
                 predicted_cost_usd REAL
             )
         ''')
+        try:
+            c.execute("ALTER TABLE predictions ADD COLUMN patient_name TEXT")
+        except sqlite3.OperationalError:
+            pass
         conn.commit()
         conn.close()
 
