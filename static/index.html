@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediCost Pro</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F172A'/%3E%3Cpath d='M16 8v16M8 16h16' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+          },
+          boxShadow: {
+            soft: '0 2px 6px rgba(15, 23, 42, 0.04), 0 18px 44px -12px rgba(15, 23, 42, 0.09)',
+            btn: '0 1px 2px rgba(15, 23, 42, 0.12), 0 8px 20px -6px rgba(15, 23, 42, 0.35)',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background:
+        radial-gradient(circle at 50% -10%, rgba(59, 130, 246, 0.08), rgba(255, 255, 255, 0) 48%),
+        #F7F8FA;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Hide native number input spinners for cleaner Apple/Stripe feel */
+    input[type='number']::-webkit-inner-spin-button,
+    input[type='number']::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type='number'] {
+      -moz-appearance: textfield;
+    }
+
+    /* Smooth reveal transition for output card */
+    .result-reveal {
+      opacity: 0;
+      transform: translateY(12px) scale(0.99);
+      max-height: 0;
+      overflow: hidden;
+      pointer-events: none;
+      transition:
+        opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+        max-height 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+        margin-top 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .result-reveal.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      max-height: 320px;
+      margin-top: 1.75rem;
+      pointer-events: auto;
+    }
+
+    .seg-active {
+      background: #FFFFFF;
+      color: #0F172A;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.05);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Minimal Top Navbar -->
+  <header class="w-full bg-white/80 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-20">
+    <div class="max-w-3xl mx-auto px-5 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-7 h-7 rounded-lg bg-slate-900 flex items-center justify-center shadow-sm">
+          <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2v20" />
+            <path d="M2 12h20" />
+          </svg>
+        </div>
+        <span class="text-[15px] font-bold tracking-tight text-slate-900">MediCost Pro</span>
+      </div>
+
+      <!-- Subtle Currency Toggle -->
+      <div class="inline-flex items-center p-1 rounded-full bg-slate-100 border border-slate-200/70" role="group" aria-label="Currency toggle">
+        <button
+          type="button"
+          id="curr-USD"
+          onclick="setCurrency('USD')"
+          class="seg-active px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer"
+        >
+          USD ($)
+        </button>
+        <button
+          type="button"
+          id="curr-INR"
+          onclick="setCurrency('INR')"
+          class="px-3 py-1 rounded-full text-xs font-semibold text-slate-500 hover:text-slate-800 transition cursor-pointer"
+        >
+          INR (&#8377;)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Centered Single Card Layout -->
+  <main class="flex-1 flex items-center justify-center px-5 py-10 sm:py-14">
+    <div class="w-full max-w-[560px]">
+      <div class="bg-white rounded-3xl border border-slate-200/90 shadow-soft p-7 sm:p-9">
+        <div class="mb-7">
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+            Medical Insurance Estimator
+          </h1>
+          <p class="text-sm text-slate-500 mt-1">
+            Enter applicant details to calculate an accurate annual and monthly cost estimate.
+          </p>
+        </div>
+
+        <!-- Direct Input Form -->
+        <form id="predict-form" class="space-y-5" novalidate>
+          <!-- Row 1: Age & Gender -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="age" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                Age
+              </label>
+              <input
+                type="number"
+                id="age"
+                name="age"
+                min="18"
+                max="65"
+                step="1"
+                placeholder="e.g. 32"
+                required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition tabular-nums"
+              />
+            </div>
+
+            <div>
+              <span class="block text-xs font-semibold text-slate-700 mb-1.5">Gender</span>
+              <div class="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200/70 h-[42px]" role="group" aria-label="Gender">
+                <button
+                  type="button"
+                  id="gender-male"
+                  onclick="setGender('Male')"
+                  class="seg-active rounded-lg text-xs font-semibold transition cursor-pointer"
+                >
+                  Male
+                </button>
+                <button
+                  type="button"
+                  id="gender-female"
+                  onclick="setGender('Female')"
+                  class="rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition cursor-pointer"
+                >
+                  Female
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 2: BMI & Dependents -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="bmi" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                BMI (Body Mass Index)
+              </label>
+              <input
+                type="number"
+                id="bmi"
+                name="bmi"
+                min="10"
+                max="60"
+                step="0.1"
+                placeholder="e.g. 24.5"
+                required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label for="children" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                Number of Children / Dependents
+              </label>
+              <input
+                type="number"
+                id="children"
+                name="children"
+                min="0"
+                max="5"
+                step="1"
+                placeholder="0 – 5"
+                required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition tabular-nums"
+              />
+            </div>
+          </div>
+
+          <!-- Row 3: Smoking Status & Region -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <span class="block text-xs font-semibold text-slate-700 mb-1.5">Smoking Status</span>
+              <div class="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200/70 h-[42px]" role="group" aria-label="Smoking status">
+                <button
+                  type="button"
+                  id="smoker-no"
+                  onclick="setSmoker(false)"
+                  class="seg-active rounded-lg text-xs font-semibold transition cursor-pointer"
+                >
+                  No
+                </button>
+                <button
+                  type="button"
+                  id="smoker-yes"
+                  onclick="setSmoker(true)"
+                  class="rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition cursor-pointer"
+                >
+                  Yes
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label for="region" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                Region
+              </label>
+              <div class="relative">
+                <select
+                  id="region"
+                  name="region"
+                  required
+                  class="w-full appearance-none px-3.5 py-2.5 pr-9 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition cursor-pointer"
+                >
+                  <option value="Northeast">Northeast</option>
+                  <option value="Northwest">Northwest</option>
+                  <option value="Southeast">Southeast</option>
+                  <option value="Southwest">Southwest</option>
+                </select>
+                <svg class="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Inline Validation / Error Message -->
+          <p id="form-error" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5"></p>
+
+          <!-- Primary Submit Button -->
+          <button
+            type="submit"
+            id="submit-btn"
+            class="w-full py-3 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white text-sm font-semibold shadow-btn transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <span id="submit-text">Calculate Insurance Cost</span>
+          </button>
+        </form>
+
+        <!-- Clean Output Result Section (Hidden Initially) -->
+        <section id="result-section" class="result-reveal" aria-live="polite">
+          <div class="rounded-2xl border border-slate-200/90 bg-slate-50/80 p-6 sm:p-7">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Estimated Annual Medical Insurance Cost
+                </p>
+                <p
+                  id="annual-cost-display"
+                  class="mt-2 text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 tabular-nums"
+                >
+                  $0.00
+                </p>
+                <p id="monthly-cost-display" class="mt-1.5 text-sm font-medium text-slate-500 tabular-nums">
+                  $0.00 / month
+                </p>
+              </div>
+
+              <span
+                id="risk-pill"
+                class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200"
+              >
+                <span id="risk-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                <span id="risk-text">Low</span>
+              </span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const state = {
+      gender: 'Male',
+      smoker: false,
+      currency: 'USD',
+    };
+
+    let lastResult = null;
+
+    function formatINR(num) {
+      const sign = num < 0 ? '-' : '';
+      const fixed = Math.abs(num).toFixed(2);
+      const [rawInt, frac] = fixed.split('.');
+      let intPart = rawInt;
+      if (intPart.length > 3) {
+        const last3 = intPart.slice(-3);
+        let rest = intPart.slice(0, -3);
+        const groups = [];
+        while (rest.length > 2) {
+          groups.unshift(rest.slice(-2));
+          rest = rest.slice(0, -2);
+        }
+        if (rest.length) groups.unshift(rest);
+        intPart = groups.join(',') + ',' + last3;
+      }
+      return `${sign}\u20B9${intPart}.${frac}`;
+    }
+
+    function formatMoney(amount, currency) {
+      if (currency === 'INR') return formatINR(amount);
+      return '$' + Number(amount).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    }
+
+    function setCurrency(curr) {
+      state.currency = curr;
+      const usdBtn = document.getElementById('curr-USD');
+      const inrBtn = document.getElementById('curr-INR');
+      if (curr === 'USD') {
+        usdBtn.className = 'seg-active px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer';
+        inrBtn.className = 'px-3 py-1 rounded-full text-xs font-semibold text-slate-500 hover:text-slate-800 transition cursor-pointer';
+      } else {
+        inrBtn.className = 'seg-active px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer';
+        usdBtn.className = 'px-3 py-1 rounded-full text-xs font-semibold text-slate-500 hover:text-slate-800 transition cursor-pointer';
+      }
+      if (lastResult) {
+        renderResult(lastResult);
+      }
+    }
+
+    function setGender(val) {
+      state.gender = val;
+      const maleBtn = document.getElementById('gender-male');
+      const femaleBtn = document.getElementById('gender-female');
+      if (val === 'Male') {
+        maleBtn.className = 'seg-active rounded-lg text-xs font-semibold transition cursor-pointer';
+        femaleBtn.className = 'rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition cursor-pointer';
+      } else {
+        femaleBtn.className = 'seg-active rounded-lg text-xs font-semibold transition cursor-pointer';
+        maleBtn.className = 'rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition cursor-pointer';
+      }
+    }
+
+    function setSmoker(val) {
+      state.smoker = val;
+      const noBtn = document.getElementById('smoker-no');
+      const yesBtn = document.getElementById('smoker-yes');
+      if (!val) {
+        noBtn.className = 'seg-active rounded-lg text-xs font-semibold transition cursor-pointer';
+        yesBtn.className = 'rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition cursor-pointer';
+      } else {
+        yesBtn.className = 'seg-active rounded-lg text-xs font-semibold text-rose-600 transition cursor-pointer';
+        noBtn.className = 'rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition cursor-pointer';
+      }
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('form-error');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function clearError() {
+      const el = document.getElementById('form-error');
+      el.textContent = '';
+      el.classList.add('hidden');
+    }
+
+    function renderResult(data) {
+      const isINR = state.currency === 'INR';
+      const annual = isINR ? data.annual_cost_inr : data.annual_cost_usd;
+      const monthly = isINR ? data.monthly_cost_inr : data.monthly_cost_usd;
+
+      document.getElementById('annual-cost-display').textContent = formatMoney(annual, state.currency);
+      document.getElementById('monthly-cost-display').textContent =
+        `${formatMoney(monthly, state.currency)} / month`;
+
+      const pill = document.getElementById('risk-pill');
+      const dot = document.getElementById('risk-dot');
+      const text = document.getElementById('risk-text');
+
+      const styles = {
+        Low: {
+          pill: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+          dot: 'bg-emerald-500',
+        },
+        Moderate: {
+          pill: 'bg-amber-50 text-amber-700 border-amber-200',
+          dot: 'bg-amber-500',
+        },
+        High: {
+          pill: 'bg-rose-50 text-rose-700 border-rose-200',
+          dot: 'bg-rose-500',
+        },
+      };
+      const theme = styles[data.risk_status] || styles.Moderate;
+      pill.className = `shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${theme.pill}`;
+      dot.className = `w-1.5 h-1.5 rounded-full ${theme.dot}`;
+      text.textContent = data.risk_status;
+
+      document.getElementById('result-section').classList.add('visible');
+    }
+
+    document.getElementById('predict-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      clearError();
+
+      const ageVal = Number(document.getElementById('age').value);
+      const bmiVal = Number(document.getElementById('bmi').value);
+      const childrenRaw = document.getElementById('children').value;
+      const childrenVal = Number(childrenRaw);
+      const regionVal = document.getElementById('region').value;
+
+      if (!Number.isInteger(ageVal) || ageVal < 18 || ageVal > 65) {
+        showError('Please enter a valid age between 18 and 65.');
+        return;
+      }
+      if (!Number.isFinite(bmiVal) || bmiVal < 10 || bmiVal > 60) {
+        showError('Please enter a valid BMI between 10.0 and 60.0.');
+        return;
+      }
+      if (childrenRaw === '' || !Number.isInteger(childrenVal) || childrenVal < 0 || childrenVal > 5) {
+        showError('Please enter the number of children / dependents (0 to 5).');
+        return;
+      }
+
+      const btn = document.getElementById('submit-btn');
+      const btnText = document.getElementById('submit-text');
+      btn.disabled = true;
+      btnText.textContent = 'Calculating...';
+
+      try {
+        const res = await fetch('/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            age: ageVal,
+            gender: state.gender,
+            bmi: bmiVal,
+            children: childrenVal,
+            smoker: state.smoker,
+            region: regionVal,
+            currency: state.currency,
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          const detail = Array.isArray(err.detail)
+            ? err.detail.map((d) => d.msg).join(', ')
+            : err.detail || `Server returned HTTP ${res.status}`;
+          throw new Error(detail);
+        }
+
+        const data = await res.json();
+        lastResult = data;
+        renderResult(data);
+      } catch (err) {
+        showError(`Unable to calculate estimate: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btnText.textContent = 'Calculate Insurance Cost';
+      }
+    });
+  </script>
+</body>
+</html>
